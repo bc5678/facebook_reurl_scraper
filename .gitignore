@@ -1,0 +1,6 @@
+venv/
+fb_session/
+.DS_Store
+__pycache__/
+*.pyc
+scraper_debug.log
