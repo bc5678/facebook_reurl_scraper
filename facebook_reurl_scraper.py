@@ -3,11 +3,15 @@ import os
 import time
 import json
 import urllib.parse
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-# File paths
-OUTPUT_FILE = "/Users/forensch/temp/reurl_links.txt"
-DEBUG_LOG_FILE = "/Users/forensch/temp/scraper_debug.log"
+BASE_DIR = Path(__file__).resolve().parent
+TARGET_ID = "100075506845118"
+TARGET_URL = f"https://www.facebook.com/people/恬日慢嚐/{TARGET_ID}/"
+OUTPUT_FILE = Path(os.environ.get("REURL_OUTPUT_FILE", BASE_DIR / "reurl_links.txt"))
+DEBUG_LOG_FILE = Path(os.environ.get("REURL_DEBUG_LOG_FILE", BASE_DIR / "scraper_debug.log"))
+LINE = "=" * 70
 
 links_set = set()
 
@@ -15,7 +19,8 @@ def log_debug(message):
     timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
     log_line = f"[{timestamp}] {message}\n"
     try:
-        with open(DEBUG_LOG_FILE, 'a', encoding='utf-8') as f:
+        DEBUG_LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(DEBUG_LOG_FILE, "a", encoding="utf-8") as f:
             f.write(log_line)
         preview = message if len(message) <= 120 else message[:120] + "..."
         print(f"\n[Log] {preview}")
@@ -230,7 +235,7 @@ window.reurlScraper = {
 def load_existing_links():
     if os.path.exists(OUTPUT_FILE):
         try:
-            with open(OUTPUT_FILE, 'r', encoding='utf-8') as f:
+            with open(OUTPUT_FILE, "r", encoding="utf-8") as f:
                 for line in f:
                     url = line.strip()
                     if url:
@@ -243,7 +248,8 @@ def save_link(url):
     if url not in links_set:
         links_set.add(url)
         try:
-            with open(OUTPUT_FILE, 'a', encoding='utf-8') as f:
+            OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(OUTPUT_FILE, "a", encoding="utf-8") as f:
                 f.write(url + '\n')
             print(f"\n[New Link Found] {url}  (total: {len(links_set)})")
         except Exception as e:
@@ -256,18 +262,37 @@ def inject_if_needed(page):
     except Exception:
         pass
 
+def is_permalink_url(url):
+    return any(part in url for part in ("/posts/", "story_fbid=", "/photos/", "/photo.php", "/videos/"))
+
+def make_browser_env():
+    browser_home = BASE_DIR / ".chrome-home"
+    browser_cache = BASE_DIR / ".chrome-cache"
+    browser_tmp = BASE_DIR / ".chrome-tmp"
+    for path in (browser_home, browser_cache, browser_tmp):
+        path.mkdir(exist_ok=True)
+
+    env = os.environ.copy()
+    env.update({
+        "HOME": str(browser_home),
+        "TMPDIR": str(browser_tmp),
+        "XDG_CACHE_HOME": str(browser_cache),
+        "XDG_CONFIG_HOME": str(browser_home),
+    })
+    return env
+
 def open_links_and_wait(page, links):
-    """Open each link and wait 5 seconds"""
+    """Open each link and wait 10 seconds."""
     if not links:
         print("No links to open.")
         return
     
-    sorted_links = sorted(list(links))
+    sorted_links = sorted(links)
     total = len(sorted_links)
     
-    print(f"\n{'='*70}")
+    print(f"\n{LINE}")
     print(f"Opening {total} reurl.cc links (10 seconds each)")
-    print(f"{'='*70}")
+    print(LINE)
     
     for idx, link in enumerate(sorted_links, 1):
         try:
@@ -283,34 +308,36 @@ def open_links_and_wait(page, links):
             log_debug(f"Error opening link {link}: {e}")
             print(f"    Error: {e}")
     
-    print(f"\n{'='*70}")
+    print(f"\n{LINE}")
     print(f"Finished opening all {total} links")
-    print(f"{'='*70}")
+    print(LINE)
 
 def main():
     load_existing_links()
 
-    url = "https://www.facebook.com/people/恬日慢嚐/100075506845118/"
-
-    if os.path.exists(DEBUG_LOG_FILE):
-        os.remove(DEBUG_LOG_FILE)
+    DEBUG_LOG_FILE.unlink(missing_ok=True)
     log_debug("=== New Session ===")
 
-    print("\n" + "="*70)
+    print("\n" + LINE)
     print("Facebook Reurl Links Scraper")
-    print(f"Target : {url}")
+    print(f"Target : {TARGET_URL}")
     print(f"Output : {OUTPUT_FILE}")
     print(f"Log    : {DEBUG_LOG_FILE}")
-    print("="*70)
+    print(LINE)
 
     with sync_playwright() as p:
-        user_data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fb_session")
         context = p.chromium.launch_persistent_context(
-            user_data_dir=user_data_dir,
+            user_data_dir=BASE_DIR / "fb_session",
             headless=False,
             viewport={"width": 1280, "height": 800},
             user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            args=["--disable-notifications", "--start-maximized"]
+            env=make_browser_env(),
+            args=[
+                "--disable-notifications",
+                "--disable-crash-reporter",
+                "--disable-crashpad",
+                "--start-maximized",
+            ],
         )
 
         page = context.pages[0] if context.pages else context.new_page()
@@ -324,15 +351,14 @@ def main():
                 log_debug(f"Click log error: {e}")
 
         page.expose_function("onElementClicked", on_click)
-        page.on("console", lambda m: print(f"\n[Browser] {m.text}") if "[Scraper]" in m.text else None)
 
-        log_debug(f"Navigating to: {url}")
-        page.goto(url)
+        log_debug(f"Navigating to: {TARGET_URL}")
+        page.goto(TARGET_URL)
         print("\n>>> If asked to log in, do so in the browser window. <<<\n")
 
         scroll_count   = 0
         at_bottom_count = 0
-        last_link_count = 0
+        last_link_count = len(links_set)
         visited_urls   = set()
 
         while True:
@@ -348,17 +374,16 @@ def main():
 
                 # Redirect if we somehow left facebook
                 if "facebook.com" not in cur:
-                    page.goto(url)
+                    page.goto(TARGET_URL)
                     time.sleep(3)
                     continue
 
                 # Redirect if we landed on an unrelated page
-                is_permalink = ("/posts/" in cur or "story_fbid=" in cur or
-                                "/photos/" in cur or "/photo.php" in cur or "/videos/" in cur)
+                is_permalink = is_permalink_url(cur)
 
-                if not is_permalink and "100075506845118" not in cur:
+                if not is_permalink and TARGET_ID not in cur:
                     log_debug(f"Off-target URL: {cur}  → going back to main page")
-                    page.goto(url)
+                    page.goto(TARGET_URL)
                     time.sleep(3)
                     continue
 
@@ -372,7 +397,7 @@ def main():
                 inject_if_needed(page)
 
                 # Push visited list into JS
-                page.evaluate(f"window.reurlScraper.visitedUrls = {json.dumps(list(visited_urls))}")
+                page.evaluate("urls => window.reurlScraper.visitedUrls = urls", list(visited_urls))
 
                 # Extract links
                 page.evaluate("window.reurlScraper.extractLinks()")
@@ -430,10 +455,10 @@ def main():
 
         context.close()
 
-    print("\n" + "="*70)
+    print("\n" + LINE)
     print(f"Done!  Total unique reurl.cc links: {len(links_set)}")
     print(f"Saved to : {OUTPUT_FILE}")
-    print("="*70)
+    print(LINE)
 
 if __name__ == "__main__":
     main()

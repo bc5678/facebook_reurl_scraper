@@ -3,25 +3,37 @@
 # Exit on any error
 set -e
 
-echo "Setting up Python virtual environment..."
-if [ ! -d "venv" ]; then
-    python3 -m venv venv
-    echo "Virtual environment 'venv' created."
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+PYTHON="${PYTHON:-python3}"
+export PIP_CACHE_DIR="$SCRIPT_DIR/.pip-cache"
+export PLAYWRIGHT_BROWSERS_PATH="$SCRIPT_DIR/.playwright-browsers"
+
+echo "Ensuring pip is available..."
+"$PYTHON" -m pip --version >/dev/null 2>&1 || "$PYTHON" -m ensurepip --upgrade
+
+echo "Checking playwright..."
+if "$PYTHON" - <<'PY' >/dev/null 2>&1
+from importlib.metadata import version
+parts = version("playwright").split(".")
+current = tuple(int(part) for part in parts[:3])
+raise SystemExit(0 if current >= (1, 60, 0) else 1)
+PY
+then
+    echo "Playwright already installed."
 else
-    echo "Virtual environment 'venv' already exists."
+    echo "Installing/upgrading playwright..."
+    "$PYTHON" -m pip install --user --upgrade "playwright>=1.60.0"
 fi
 
-echo "Activating virtual environment..."
-source venv/bin/activate
-
-echo "Upgrading pip..."
-pip install --upgrade pip
-
-echo "Installing playwright..."
-pip install playwright
-
 echo "Installing browser binaries (Chromium)..."
-playwright install chromium
+"$PYTHON" -m playwright install chromium
+
+if [ "${1:-}" = "--setup-only" ]; then
+    echo "Setup complete."
+    exit 0
+fi
 
 echo "Starting the scraper..."
-python facebook_reurl_scraper.py
+"$PYTHON" facebook_reurl_scraper.py

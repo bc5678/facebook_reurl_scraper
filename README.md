@@ -24,10 +24,15 @@
 ```
 
 這個腳本會自動執行以下步驟：
-1. 建立 Python 虛擬環境
-2. 安裝必要的依賴套件（Playwright）
-3. 下載 Chromium 瀏覽器
-4. 啟動爬蟲程式
+1. 檢查並安裝必要的依賴套件（Playwright）
+2. 下載 Chromium 瀏覽器到專案資料夾
+3. 啟動爬蟲程式
+
+只想檢查環境、不啟動爬蟲時：
+
+```bash
+./run.sh --setup-only
+```
 
 ### 操作步驟
 
@@ -73,13 +78,14 @@
 - 瀏覽器會話保存在 `fb_session/` 目錄
 - 下次執行時會復用已登入的狀態
 - 無需每次都重新登入
+- `fb_session/` 包含登入狀態，已被 `.gitignore` 排除，請不要上傳到 GitHub
 
 ## 📋 系統需求
 
-- Python 3.7+
+- Python 3.8+
 - macOS / Linux / Windows
 - 網際網路連線
-- ~500MB 磁碟空間（用於 Chromium 和虛擬環境）
+- ~500MB 磁碟空間（用於 Chromium）
 
 ## ⚠️ 注意事項
 
@@ -111,7 +117,8 @@
 ├── run.sh                       # 執行腳本
 ├── reurl_links.txt              # 輸出：收集到的連結
 ├── fb_session/                  # Facebook 瀏覽器會話
-└── venv/                        # Python 虛擬環境
+├── .playwright-browsers/        # Playwright Chromium
+└── scraper_debug.log            # 執行日誌
 ```
 
 ## 📞 版本資訊

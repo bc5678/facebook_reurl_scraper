@@ -1,6 +1,12 @@
 venv/
 fb_session/
+.playwright-browsers/
+.pip-cache/
+.chrome-home/
+.chrome-cache/
+.chrome-tmp/
 .DS_Store
 __pycache__/
+.pycache/
 *.pyc
 scraper_debug.log
